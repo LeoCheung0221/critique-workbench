@@ -1,0 +1,35 @@
+{
+  "id": "settings",
+  "layer": "L1",
+  "version": "1.0.0",
+  "name": "AAOS CarSettings Domain Pack",
+  "description": "CarSettings driving-state UX restrictions, PreferenceController lifecycle, and multi-user isolation.",
+  "rules": [
+    {
+      "id": "SET-1",
+      "title": "Driving-state CarUxRestrictions enforcement",
+      "executor": "LLM_RUBRIC",
+      "severity": "P0_BLOCKER",
+      "allow_disagree": true,
+      "scope": {
+        "extensions": [".kt", ".java"],
+        "exclude_zones": ["TESTS"],
+        "content_triggers": ["PreferenceController", "CarUxRestrictions", "UX_RESTRICTIONS", "Fragment", "Activity"]
+      },
+      "prompt": "Verify whether new or modified settings screens/preferences properly respect CarUxRestrictions while driving and handle restriction state transitions cleanly."
+    },
+    {
+      "id": "SET-2",
+      "title": "Multi-user settings isolation and UserManager checks",
+      "executor": "LLM_RUBRIC",
+      "severity": "P1_QUESTION",
+      "allow_disagree": true,
+      "scope": {
+        "extensions": [".kt", ".java"],
+        "exclude_zones": ["TESTS"],
+        "content_triggers": ["Settings\\.System", "Settings\\.Secure", "Settings\\.Global", "UserManager", "UserHandle"]
+      },
+      "prompt": "Check whether per-user vs global settings keys and UserManager restrictions are scoped to the right UserHandle."
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "id": "framework",
+  "layer": "L1",
+  "version": "1.0.0",
+  "name": "AOSP Framework & System Services Pack",
+  "description": "Binder security/permission enforcement, lock ordering, death recipients, and API compatibility.",
+  "rules": [
+    {
+      "id": "FWK-1",
+      "title": "Binder IPC permission and calling identity hygiene",
+      "executor": "LLM_RUBRIC",
+      "severity": "P0_BLOCKER",
+      "allow_disagree": true,
+      "scope": {
+        "extensions": [".kt", ".java", ".cpp", ".h"],
+        "exclude_zones": ["TESTS"],
+        "content_triggers": ["Binder\\.clearCallingIdentity", "enforceCalling", "checkCalling", "IBinder", "Stub", "AIDL"]
+      },
+      "prompt": "Verify every Binder entry point enforces caller permission/UID before mutating state and always restores Binder calling identity in a finally block."
+    },
+    {
+      "id": "FWK-2",
+      "title": "Lock ordering and Binder-under-lock deadlock hazard",
+      "executor": "LLM_RUBRIC",
+      "severity": "P0_BLOCKER",
+      "allow_disagree": true,
+      "scope": {
+        "extensions": [".kt", ".java", ".cpp"],
+        "exclude_zones": ["TESTS"],
+        "content_triggers": ["synchronized", "ReentrantLock", "std::lock_guard", "mLock", "GuardedBy"]
+      },
+      "prompt": "Check for outbound Binder calls or callbacks invoked while holding internal locks, inconsistent lock acquisition order, or unguarded shared mutable state."
+    }
+  ]
+}

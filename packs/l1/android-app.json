@@ -1,0 +1,39 @@
+{
+  "id": "android-app",
+  "layer": "L1",
+  "version": "1.0.0",
+  "name": "Modern Android Kotlin / Compose App Pack",
+  "description": "Structured concurrency, unidirectional data flow, Compose recomposition stability, and Kotlin null safety.",
+  "rules": [
+    {
+      "id": "APP-1",
+      "title": "No GlobalScope or Kotlin !! in production code",
+      "executor": "DIFF_PATTERN",
+      "severity": "P0_BLOCKER",
+      "allow_disagree": false,
+      "scope": {
+        "extensions": [".kt"],
+        "exclude_zones": ["TESTS"]
+      },
+      "config": {
+        "patterns": ["\\bGlobalScope\\b", "!!"],
+        "ignore_comments": true,
+        "ignore_strings": true
+      },
+      "message": "Use structured concurrency (viewModelScope/lifecycleScope) and safe null handling instead of GlobalScope or '!!'."
+    },
+    {
+      "id": "APP-2",
+      "title": "ViewModel state atomicity and Compose recomposition hygiene",
+      "executor": "LLM_RUBRIC",
+      "severity": "P1_QUESTION",
+      "allow_disagree": true,
+      "scope": {
+        "extensions": [".kt"],
+        "exclude_zones": ["TESTS"],
+        "content_triggers": ["@Composable", "ViewModel", "MutableStateFlow", "collectAsState", "LaunchedEffect"]
+      },
+      "prompt": "Check for non-atomic MutableStateFlow updates, unstable parameters or side effects directly inside @Composable bodies, and lifecycle-aware state collection."
+    }
+  ]
+}

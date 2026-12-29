@@ -1,0 +1,158 @@
+{
+  "id": "oem-car-sysui",
+  "layer": "L2",
+  "version": "1.0.0",
+  "name": "OEM CarSystemUI Multi-Flavor Overlay",
+  "description": "Repo-local Sidecar overlay for OEM CarSystemUI: src/main vs src_override boundary, ChannelFeatureModule no-duplicate guard, English comments, and dual-flavor test evidence.",
+  "installed_packs": ["car-sysui"],
+  "push_gate": {
+    "protected_ref_patterns": [
+      "^refs/for/",
+      "^refs/heads/main$",
+      "^refs/heads/master$"
+    ],
+    "exempt_ref_patterns": [
+      "^refs/heads/wip/",
+      "^refs/heads/backup/",
+      "^refs/heads/tmp/"
+    ]
+  },
+  "zones": [
+    {
+      "id": "MAIN_CORE",
+      "label": "MAIN_CORE (src/main & sysui-core)",
+      "risk": "critical",
+      "patterns": ["^car-sysui/src/main/", "^sysui-core/"]
+    },
+    {
+      "id": "CHANNEL_MODULE",
+      "label": "CHANNEL (alpha / beta / gamma & ChannelFeatureModule)",
+      "risk": "high",
+      "patterns": ["ChannelFeatureModule\\.(kt|java)$", "^car-sysui/src/(alpha|beta|gamma)/"]
+    },
+    {
+      "id": "OEM_OVERRIDE",
+      "label": "OEM_OVERRIDE (car-sysui/src_override)",
+      "risk": "high",
+      "patterns": ["^car-sysui/src_override/"]
+    },
+    {
+      "id": "TESTS",
+      "label": "TESTS",
+      "risk": "low",
+      "patterns": ["(^|/)test/", "(^|/)androidTest/", "Test\\.(kt|java)$"]
+    },
+    {
+      "id": "CONFIG_RES",
+      "label": "CONFIG & RES",
+      "risk": "medium",
+      "patterns": ["(^|/)res/", "\\.(xml|gradle|kts|properties|json|md)$"]
+    }
+  ],
+  "evidence_spec": {
+    "shared_zones": ["MAIN_CORE", "OEM_OVERRIDE"],
+    "flavors": [
+      {
+        "id": "beta",
+        "label": "Beta Flavor Unit Tests",
+        "report_paths": [
+          "car-sysui/build/test-results/testBetaDebugUnitTest",
+          "car-sysui/build/reports/tests/testBetaDebugUnitTest"
+        ]
+      },
+      {
+        "id": "alpha",
+        "label": "Alpha Flavor Unit Tests",
+        "report_paths": [
+          "car-sysui/build/test-results/testAlphaDebugUnitTest",
+          "car-sysui/build/reports/tests/testAlphaDebugUnitTest"
+        ]
+      }
+    ]
+  },
+  "rules": [
+    {
+      "id": "M1",
+      "title": "Dependency direction: src/main must not import or depend on src_override",
+      "executor": "DEPENDENCY_OR_DUPLICATE",
+      "severity": "P0_BLOCKER",
+      "locked": true,
+      "allow_disagree": false,
+      "scope": {
+        "zones": ["MAIN_CORE"],
+        "extensions": [".kt", ".java"]
+      },
+      "config": {
+        "mode": "forbid_reverse_dep",
+        "source_roots": ["car-sysui/src/main/java", "sysui-core"],
+        "forbidden_target_roots": ["car-sysui/src_override/java"],
+        "forbidden_import_patterns": ["src_override"]
+      },
+      "message": "Architecture redline (M1): src/main must never depend on classes defined exclusively in car-sysui/src_override."
+    },
+    {
+      "id": "M3",
+      "title": "Channel differences stay in ChannelFeatureModule; do not duplicate classes across channels",
+      "executor": "DEPENDENCY_OR_DUPLICATE",
+      "severity": "P0_BLOCKER",
+      "locked": true,
+      "allow_disagree": false,
+      "scope": {
+        "zones": ["CHANNEL_MODULE"],
+        "extensions": [".kt", ".java"]
+      },
+      "config": {
+        "mode": "forbid_duplicate_classes",
+        "peer_roots": [
+          "car-sysui/src/alpha/java",
+          "car-sysui/src/beta/java",
+          "car-sysui/src/gamma/java"
+        ],
+        "allow_file_patterns": ["ChannelFeatureModule\\.(kt|java)$"]
+      },
+      "message": "Architecture redline (M3): Duplicate class across channel flavors. Keep channel wiring inside Dagger ChannelFeatureModule instead of copying same-named classes."
+    },
+    {
+      "id": "M3-SEMANTIC",
+      "title": "Verify channel divergence logic stays inside Dagger ChannelFeatureModule",
+      "executor": "LLM_RUBRIC",
+      "severity": "P1_QUESTION",
+      "allow_disagree": true,
+      "scope": {
+        "zones": ["CHANNEL_MODULE", "OEM_OVERRIDE"],
+        "extensions": [".kt", ".java"],
+        "content_triggers": ["alpha", "beta", "gamma", "BuildConfig\\.FLAVOR", "ChannelFeatureModule"]
+      },
+      "prompt": "Check whether channel-specific branching or flavor differences leaked into shared classes instead of being cleanly bound via Dagger ChannelFeatureModule."
+    },
+    {
+      "id": "M8-COMMENT",
+      "title": "Code comments must be in English (no CJK characters in added comments)",
+      "executor": "DIFF_PATTERN",
+      "severity": "P0_BLOCKER",
+      "locked": false,
+      "allow_disagree": false,
+      "scope": {
+        "extensions": [".kt", ".java"],
+        "exclude_zones": ["TESTS"]
+      },
+      "config": {
+        "patterns": ["[\\u4e00-\\u9fff]"],
+        "comments_only": true
+      },
+      "message": "Comments in production Kotlin/Java code must be written in English (M8)."
+    },
+    {
+      "id": "M9",
+      "title": "Non-trivial behavior has unit tests; shared changes verify Beta and Alpha flavors",
+      "executor": "LLM_RUBRIC",
+      "severity": "P1_QUESTION",
+      "allow_disagree": true,
+      "scope": {
+        "zones": ["MAIN_CORE", "OEM_OVERRIDE", "CHANNEL_MODULE"],
+        "extensions": [".kt", ".java"]
+      },
+      "prompt": "Check whether non-trivial behavior changes include corresponding unit test coverage, and if shared code (MAIN_CORE / OEM_OVERRIDE) was touched, verify whether dual-flavor (Beta & Alpha) test evidence is present or explainable as trivial."
+    }
+  ]
+}

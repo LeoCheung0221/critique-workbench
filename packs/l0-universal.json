@@ -1,0 +1,157 @@
+{
+  "id": "l0-universal",
+  "layer": "L0",
+  "version": "1.0.0",
+  "name": "Critique Universal Baseline",
+  "description": "Default out-of-the-box Critique / SWE Book Ch.19 & Ch.9 + AOSP 6 Questions baseline.",
+  "cl_size_thresholds": {
+    "XS": 40,
+    "S": 150,
+    "M": 400,
+    "L": 800,
+    "warn_above": "M"
+  },
+  "push_gate": {
+    "protected_ref_patterns": [
+      "^refs/for/",
+      "^refs/heads/main$",
+      "^refs/heads/master$"
+    ],
+    "exempt_ref_patterns": [
+      "^refs/heads/wip/",
+      "^refs/heads/backup/",
+      "^refs/heads/tmp/"
+    ]
+  },
+  "zones": [
+    {
+      "id": "TESTS",
+      "label": "Tests",
+      "risk": "low",
+      "patterns": ["(^|/)test/", "(^|/)androidTest/", "Test\\.(kt|java|mjs|ts|js|py)$"]
+    },
+    {
+      "id": "CONFIG_RES",
+      "label": "Config & Resources",
+      "risk": "medium",
+      "patterns": ["(^|/)res/", "\\.(xml|json|yaml|yml|gradle|kts|properties|md)$"]
+    },
+    {
+      "id": "SOURCE",
+      "label": "Source",
+      "risk": "medium",
+      "patterns": [".*"]
+    }
+  ],
+  "context_hint": {
+    "extract_skeleton_extensions": [".kt", ".java"],
+    "max_skeleton_lines_per_file": 80
+  },
+  "rules": [
+    {
+      "id": "L0-SECRET",
+      "title": "No hardcoded secrets or private tokens in added lines",
+      "executor": "DIFF_PATTERN",
+      "severity": "P0_BLOCKER",
+      "locked": true,
+      "allow_disagree": false,
+      "scope": {
+        "exclude_zones": ["TESTS"]
+      },
+      "config": {
+        "patterns": [
+          "-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----",
+          "(api[_-]?key|secret[_-]?key|access[_-]?token)\\s*[:=]\\s*[\"'][A-Za-z0-9_\\-]{20,}[\"']"
+        ],
+        "ignore_comments": true
+      },
+      "message": "Potential hardcoded secret or private key detected in added code."
+    },
+    {
+      "id": "Q1",
+      "title": "AOSP Q1: Purpose matches CL description",
+      "executor": "LLM_RUBRIC",
+      "severity": "P1_QUESTION",
+      "allow_disagree": true,
+      "scope": { "always": true },
+      "prompt": "Verify whether the code changes accurately and cleanly match the commit message intent without unrelated scope creep."
+    },
+    {
+      "id": "Q2",
+      "title": "AOSP Q2: Fits existing architecture",
+      "executor": "LLM_RUBRIC",
+      "severity": "P1_QUESTION",
+      "allow_disagree": true,
+      "scope": { "always": true },
+      "prompt": "Check whether the change respects existing layering, ownership boundaries, and established patterns in the surrounding classes."
+    },
+    {
+      "id": "Q3",
+      "title": "AOSP Q3: Does not introduce hidden design debt",
+      "executor": "LLM_RUBRIC",
+      "severity": "P1_QUESTION",
+      "allow_disagree": true,
+      "scope": { "always": true },
+      "prompt": "Identify brittle workarounds, copy-pasted logic, untraceable TODO/FIXME hacks, or coupling that creates maintenance debt."
+    },
+    {
+      "id": "Q4",
+      "title": "AOSP Q4: Follows language and platform best practices",
+      "executor": "LLM_RUBRIC",
+      "severity": "P1_QUESTION",
+      "allow_disagree": true,
+      "scope": { "always": true },
+      "prompt": "Check null-safety, error handling, resource/lifecycle cleanup, concurrency hygiene, and readability best practices."
+    },
+    {
+      "id": "Q5",
+      "title": "AOSP Q5: Appropriate implementation",
+      "executor": "LLM_RUBRIC",
+      "severity": "P1_QUESTION",
+      "allow_disagree": true,
+      "scope": { "always": true },
+      "prompt": "Evaluate edge cases, complexity, state transitions, and whether a simpler or safer implementation exists."
+    },
+    {
+      "id": "Q6",
+      "title": "AOSP Q6: Security, stability, and compatibility risks",
+      "executor": "LLM_RUBRIC",
+      "severity": "P0_BLOCKER",
+      "allow_disagree": true,
+      "scope": { "always": true },
+      "prompt": "Look specifically for crash risks, security/permission regressions, lifecycle leaks, race conditions, or backward-compatibility breaks. Flag as P0_BLOCKER only for concrete, evidenced high-severity defects; otherwise P1_QUESTION."
+    }
+  ],
+  "manual_checklist": [
+    {
+      "id": "Q1",
+      "label": "Q1 目的是否匹配（CL 意图清晰、无无关改动）",
+      "require_note": false
+    },
+    {
+      "id": "Q2",
+      "label": "Q2 是否符合现有架构与分层边界",
+      "require_note": false
+    },
+    {
+      "id": "Q3",
+      "label": "Q3 是否未引入不可控设计债",
+      "require_note": false
+    },
+    {
+      "id": "Q4",
+      "label": "Q4 是否符合平台与语言最佳实践",
+      "require_note": false
+    },
+    {
+      "id": "Q5",
+      "label": "Q5 是否为合适实现（边界条件与复杂度合理）",
+      "require_note": false
+    },
+    {
+      "id": "Q6",
+      "label": "Q6 安全 / 稳定 / 兼容风险已评估（必须填写无风险或缓解说明）",
+      "require_note": true
+    }
+  ]
+}

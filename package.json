@@ -1,0 +1,15 @@
+{
+  "name": "critique-workbench",
+  "version": "0.1.0",
+  "description": "Local Pre-Push Architecture Review Workbench aligned with Google Critique / SWE Book Ch.19 semantics (L0/L1/L2 packs + Layer 1 Rules + Layer 2 LLM Critic + SHA Gate + Read-only Critique UI)",
+  "type": "module",
+  "bin": {
+    "critique": "./bin/critique.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

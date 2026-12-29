@@ -1,0 +1,52 @@
+{
+  "id": "launcher",
+  "layer": "L1",
+  "version": "1.0.0",
+  "name": "AOSP / Car Launcher Domain Pack",
+  "description": "Launcher interaction latency, touch/drag pipeline, CellLayout invariants, Widget lifecycle, and IPC thread safety.",
+  "rules": [
+    {
+      "id": "LCH-1",
+      "title": "No Kotlin non-null assertion (!!) in Launcher production code",
+      "executor": "DIFF_PATTERN",
+      "severity": "P0_BLOCKER",
+      "allow_disagree": false,
+      "scope": {
+        "extensions": [".kt"],
+        "exclude_zones": ["TESTS"]
+      },
+      "config": {
+        "patterns": ["!!"],
+        "ignore_comments": true,
+        "ignore_strings": true
+      },
+      "message": "Avoid Kotlin '!!' in Launcher production paths."
+    },
+    {
+      "id": "LCH-2",
+      "title": "Touch / Drag pipeline must not block Main Thread or allocate per-frame",
+      "executor": "LLM_RUBRIC",
+      "severity": "P0_BLOCKER",
+      "allow_disagree": true,
+      "scope": {
+        "extensions": [".kt", ".java"],
+        "exclude_zones": ["TESTS"],
+        "content_triggers": ["onTouchEvent", "onInterceptTouchEvent", "DragController", "onDrag", "CellLayout", "onDraw"]
+      },
+      "prompt": "Audit touch, drag, and CellLayout paths for main-thread blocking IPC/IO, heavy allocations during move/draw frames, or broken cancel/up event cleanup."
+    },
+    {
+      "id": "LCH-3",
+      "title": "Widget host and AppWidget lifecycle leak protection",
+      "executor": "LLM_RUBRIC",
+      "severity": "P1_QUESTION",
+      "allow_disagree": true,
+      "scope": {
+        "extensions": [".kt", ".java"],
+        "exclude_zones": ["TESTS"],
+        "content_triggers": ["AppWidget", "WidgetHost", "RemoteViews", "startListening", "stopListening"]
+      },
+      "prompt": "Check AppWidget host registration, listener cleanup, user-switch teardown, and fallback handling when a widget provider crashes or is unavailable."
+    }
+  ]
+}

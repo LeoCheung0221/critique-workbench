@@ -1,0 +1,113 @@
+{
+  "id": "car-sysui",
+  "layer": "L1",
+  "version": "1.0.0",
+  "name": "AOSP CarSystemUI Domain Pack",
+  "description": "Automotive CarSystemUI architecture invariants: DI, main-thread hygiene, Dumpable, CoreStartable MUMD guard, Kotlin null-safety.",
+  "context_hint": {
+    "extract_skeleton_extensions": [".kt", ".java"],
+    "max_skeleton_lines_per_file": 100
+  },
+  "rules": [
+    {
+      "id": "M5",
+      "title": "No ad-hoc Handler(Looper.getMainLooper()) in Controllers",
+      "executor": "AST_GREP",
+      "severity": "P0_BLOCKER",
+      "locked": true,
+      "allow_disagree": false,
+      "scope": {
+        "path_patterns": ["Controller\\.(kt|java)$", "/systemui/"],
+        "exclude_zones": ["TESTS"]
+      },
+      "config": {
+        "ast_patterns": [
+          { "lang": "kotlin", "pattern": "Handler(Looper.getMainLooper($$$))" },
+          { "lang": "java", "pattern": "new Handler(Looper.getMainLooper($$$))" },
+          { "lang": "java", "pattern": "new Handler()" }
+        ],
+        "patterns": [
+          "\\bHandler\\s*\\(\\s*Looper\\.getMainLooper\\s*\\(\\s*\\)\\s*\\)",
+          "\\bnew\\s+Handler\\s*\\(\\s*\\)"
+        ],
+        "ignore_comments": true,
+        "ignore_strings": true
+      },
+      "message": "Inject @Main DelayableExecutor or @Main Handler via Dagger instead of creating ad-hoc Handler(Looper.getMainLooper())."
+    },
+    {
+      "id": "M8-BANG",
+      "title": "No Kotlin non-null assertion (!!)",
+      "executor": "AST_GREP",
+      "severity": "P0_BLOCKER",
+      "locked": false,
+      "allow_disagree": false,
+      "scope": {
+        "extensions": [".kt"],
+        "exclude_zones": ["TESTS"]
+      },
+      "config": {
+        "ast_patterns": [
+          { "lang": "kotlin", "pattern": "$EXPR!!" }
+        ],
+        "patterns": [
+          "!!"
+        ],
+        "ignore_comments": true,
+        "ignore_strings": true
+      },
+      "message": "Avoid Kotlin '!!' in SystemUI production code; handle nullability safely to prevent SystemUI process crashes."
+    },
+    {
+      "id": "M2",
+      "title": "No new cross-class mutable static globals; prefer constructor injection",
+      "executor": "LLM_RUBRIC",
+      "severity": "P0_BLOCKER",
+      "allow_disagree": true,
+      "scope": {
+        "extensions": [".kt", ".java"],
+        "exclude_zones": ["TESTS"],
+        "content_triggers": ["companion object", "\\bobject\\s+\\w+", "\\bstatic\\b", "@JvmStatic", "Singleton"]
+      },
+      "prompt": "Check whether added code introduces new cross-class mutable static/singleton state (e.g., mutable fields in Kotlin object/companion object or Java non-final static fields) instead of Dagger constructor injection. Only flag true mutable cross-class globals as P0_BLOCKER."
+    },
+    {
+      "id": "M4",
+      "title": "No high-frequency Binder IPC or CPU shadow baking on Main Thread",
+      "executor": "LLM_RUBRIC",
+      "severity": "P0_BLOCKER",
+      "allow_disagree": true,
+      "scope": {
+        "extensions": [".kt", ".java"],
+        "exclude_zones": ["TESTS"],
+        "content_triggers": ["onDraw", "BlurMaskFilter", "setShadowLayer", "CarPropertyManager", "ServiceManager", "Binder", "WindowManager", "Choreographer", "onLayout", "onMeasure", "dispatchDraw"]
+      },
+      "prompt": "Check whether main-thread paths (UI callbacks, onDraw/dispatchDraw/onLayout, high-frequency listeners) execute synchronous/high-frequency Binder IPC (such as CarPropertyManager/WMS calls) or expensive CPU shadow/blur baking. Flag concrete main-thread jank/ANR hazards with line evidence."
+    },
+    {
+      "id": "M6",
+      "title": "Stateful core Controllers must implement Dumpable and registerNormalDumpable",
+      "executor": "LLM_RUBRIC",
+      "severity": "P1_QUESTION",
+      "allow_disagree": true,
+      "scope": {
+        "path_patterns": ["Controller\\.(kt|java)$"],
+        "exclude_zones": ["TESTS"]
+      },
+      "prompt": "Check whether a newly added or significantly modified stateful core Controller implements Dumpable and registers itself via DumpManager.registerNormalDumpable (verify class skeleton/inheritance first to avoid false positives if already inherited or stateless)."
+    },
+    {
+      "id": "M7",
+      "title": "CoreStartable must have MUMD / secondary-user guard",
+      "executor": "LLM_RUBRIC",
+      "severity": "P0_BLOCKER",
+      "allow_disagree": true,
+      "scope": {
+        "extensions": [".kt", ".java"],
+        "exclude_zones": ["TESTS"],
+        "content_triggers": ["CoreStartable", "override fun start\\(", "void start\\("]
+      },
+      "prompt": "Check CoreStartable implementations and start() changes for proper AAOS MUMD / multi-user guards (e.g., UserTracker, Process.myUserHandle(), system user vs visible/passenger user isolation). Verify class skeleton before flagging."
+    }
+  ]
+}
