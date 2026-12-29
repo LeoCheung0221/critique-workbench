@@ -1516,3 +1516,234 @@ test('Set-B L8 enhancements: file-lines sandbox, reviewedFiles, premise, tradeof
     process.env.CRITIQUE_WORKBENCH_HOME = prevHome || '';
   }
 });
+
+test('3-Pillar gdevice + car-device-mcp + critique-workbench closed-loop deliver pipeline & pre-push gate', async () => {
+  const { parseTrailingJson, resolveGdeviceBinary, runDeliverPipeline } = await import('../src/gdevice.mjs');
+
+  // 1) parseTrailingJson handles Gradle preamble noise before structured JSON
+  const noisy = '> Task :car-sysui:assembleDebug UP-TO-DATE\nBUILD SUCCESSFUL in 2s\n{\n  "ok": true,\n  "serial": "emu-1",\n  "strategy": "delta"\n}\n';
+  const parsed = parseTrailingJson(noisy);
+  assert.equal(parsed?.ok, true);
+  assert.equal(parsed?.strategy, 'delta');
+
+  const prevHome = process.env.CRITIQUE_WORKBENCH_HOME;
+  const prevMcpHome = process.env.CAR_DEVICE_MCP_HOME;
+  const mockHome = makeTmpDir('cw-deliver-home-');
+  const mockMcpHome = makeTmpDir('cw-deliver-mcp-');
+  process.env.CRITIQUE_WORKBENCH_HOME = mockHome;
+  process.env.CAR_DEVICE_MCP_HOME = mockMcpHome;
+
+  try {
+    const repo = initMockOemRepo();
+    applyOemSidecar(repo);
+
+    // Clean Kotlin commit (zero L1 blockers)
+    writeFile(
+      repo,
+      'car-sysui/src_override/java/com/android/systemui/car/DockCleanController.kt',
+      'package com.android.systemui.car\nclass DockCleanController {\n    fun ready(): Boolean = true\n}\n'
+    );
+    git(['add', '.'], repo);
+    git(['commit', '-m', 'Clean dock controller for 3-pillar deliver test'], repo);
+    const curSha = git(['rev-parse', 'HEAD'], repo);
+
+    // Create a fake built APK outside git tracking (inside build/)
+    const builtApk = path.join(repo, 'car-sysui/build/outputs/apk/debug/CarSystemUI.apk');
+    fs.mkdirSync(path.dirname(builtApk), { recursive: true });
+    fs.writeFileSync(builtApk, Buffer.from('PK\x03\x04mock-apk-payload'));
+    const apkSha = 'a1b2c3d4e5f6'.repeat(5) + '1234';
+
+    // Create mock tools/gdevice/bin/gdevice executable to test auto-discovery
+    const mockGdeviceDir = makeTmpDir('cw-mock-gdevice-');
+    const mockGdeviceBin = path.join(mockGdeviceDir, 'gdevice');
+    fs.writeFileSync(
+      mockGdeviceBin,
+      `#!/usr/bin/env node
+const args = process.argv.slice(2);
+const sub = args[0];
+if (process.env.MOCK_GDEVICE_FAIL === '1') {
+  console.log(JSON.stringify({ ok: false, status: 'rolled-back', failureReason: 'Crash loop detected; auto-rolled back', crashSnippet: 'FATAL EXCEPTION: main' }));
+  process.exit(1);
+}
+if (sub === 'status') {
+  console.log(JSON.stringify({
+    ok: true,
+    device: { serial: 'aaos-emu-5556', model: 'Automotive_Ultrawide', product: 'sdk_car' },
+    localApk: { path: 'car-sysui/build/outputs/apk/debug/CarSystemUI.apk', sizeBytes: 20, sha256: '${apkSha}' },
+    targetPath: '/system_ext/priv-app/CarSystemUI/CarSystemUI.apk',
+    upToDate: true
+  }));
+  process.exit(0);
+}
+console.log('> Task :car-sysui:assembleDebug UP-TO-DATE');
+console.log(JSON.stringify({
+  ok: true,
+  serial: 'aaos-emu-5556',
+  status: 'ok',
+  targetPath: '/system_ext/priv-app/CarSystemUI/CarSystemUI.apk',
+  strategy: 'delta',
+  reusedPct: 99.6,
+  pid: 4242,
+  pssKb: 142000,
+  pssDeltaKb: 120,
+  totalMs: 1060
+}));
+`,
+      { mode: 0o755 }
+    );
+
+    // Mock car-device-mcp executable that verifies --expect-apk & --serial were auto-wired from gdevice!
+    const mockMcpBin = path.join(mockGdeviceDir, 'car-device-mcp.mjs');
+    fs.writeFileSync(
+      mockMcpBin,
+      `#!/usr/bin/env node
+import fs from 'node:fs';
+import path from 'node:path';
+const args = process.argv.slice(2);
+const getFlag = (name) => { const idx = args.indexOf(name); return idx !== -1 ? args[idx + 1] : null; };
+const repoArg = getFlag('--repo');
+const serialArg = getFlag('--serial');
+const expectApkArg = getFlag('--expect-apk');
+if (serialArg !== 'aaos-emu-5556') {
+  console.error('Expected auto-wired --serial aaos-emu-5556, got ' + serialArg);
+  process.exit(2);
+}
+if (!expectApkArg || !expectApkArg.endsWith('CarSystemUI.apk')) {
+  console.error('Expected auto-wired --expect-apk CarSystemUI.apk, got ' + expectApkArg);
+  process.exit(3);
+}
+const evDir = path.join(process.env.CAR_DEVICE_MCP_HOME, 'evidence', 'deliver-run-1');
+const shotPath = path.join(evDir, 'screenshots', 'disp-0.jpg');
+fs.mkdirSync(path.dirname(shotPath), { recursive: true });
+fs.writeFileSync(shotPath, Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+const ev = {
+  schemaVersion: '2.0',
+  status: 'PASS',
+  playbookId: 'driving-restriction-ux',
+  passedSteps: 7,
+  stepCount: 7,
+  binding: {
+    repoRoot: repoArg,
+    commitSha: '${curSha}',
+    workingTreeDirty: false,
+    headChangedDuringRun: false,
+    deviceArtifactMatched: true,
+    bindingStatus: 'VERIFIED_BOUND',
+  },
+  device: { serial: serialArg, rendererTag: 'EMU_SWIFTSHADER', sysuiArtifact: { apkSha256: '${apkSha}' } },
+  observerEffects: { tierBUsed: true, mirrorDisplays: ['car-mcp-mirror-0'] },
+  screenshotManifest: [{ path: shotPath, bytes: 4, sha256: '0'.repeat(64) }],
+  steps: [],
+};
+fs.writeFileSync(path.join(evDir, 'evidence.json'), JSON.stringify(ev, null, 2));
+console.log(JSON.stringify({ status: 'PASS', passedSteps: 7, stepCount: 7, binding: ev.binding, jsonPath: path.join(evDir, 'evidence.json') }));
+`,
+      { mode: 0o755 }
+    );
+
+    // 2) Full 3-pillar deliver run (gdevice -> car-device-mcp auto --expect-apk -> critique check)
+    // Add untracked apk dir to .gitignore? Keep repo clean by putting builtApk outside tracked tree via .git/info/exclude
+    fs.appendFileSync(path.join(repo, '.git', 'info', 'exclude'), '\ncar-sysui/build/\n');
+
+    const resDeliver = await runDeliverPipeline(repo, {
+      gdeviceBin: mockGdeviceBin,
+      mcpBin: mockMcpBin,
+      tierB: true,
+      allowTier2: true,
+      skipLlm: true,
+    });
+    assert.equal(resDeliver.ok, true);
+    assert.equal(resDeliver.stages.deploy.status, 'PASS');
+    assert.equal(resDeliver.stages.deploy.serial, 'aaos-emu-5556');
+    assert.equal(resDeliver.stages.deviceVerify.status, 'PASS');
+    assert.equal(resDeliver.stages.deviceVerify.bindingStatus, 'VERIFIED_BOUND');
+    assert.equal(resDeliver.stages.critique.status, 'PASS');
+    assert.equal(resDeliver.stages.critique.dynamicEvidenceStatus, 'BOUND');
+    assert.equal(resDeliver.stages.critique.deviceArtifactVerified, true);
+    assert.equal(resDeliver.stages.critique.deployReceiptLinked, true);
+    assert.ok(resDeliver.stages.critique.gerritSummary.includes('Device Deploy (gdevice): ok (delta, reused 99.6%, 1060ms, PSS 142000KB (+120KB)'));
+    assert.ok(resDeliver.stages.critique.gerritSummary.includes('Device Dynamic Verify [BOUND · APK-VERIFIED]: PASS'));
+
+    // 3) --push-ref on unsigned HEAD MUST be BLOCKED by pre-push gate!
+    const resBlockedPush = await runDeliverPipeline(repo, {
+      skipDeploy: true,
+      skipDevice: true,
+      skipLlm: true,
+      pushRef: 'refs/for/main',
+    });
+    assert.equal(resBlockedPush.ok, false);
+    assert.equal(resBlockedPush.stages.push.status, 'BLOCKED');
+
+    // 4) Invalid --push-ref shell/injection attempt MUST be rejected
+    const resBadRef = await runDeliverPipeline(repo, {
+      skipDeploy: true,
+      skipDevice: true,
+      skipLlm: true,
+      pushRef: 'refs/for/main;rm -rf /',
+    });
+    assert.equal(resBadRef.ok, false);
+    assert.equal(resBadRef.stages.push.status, 'BLOCKED');
+
+    // 5) gdevice auto-rollback failure MUST abort pipeline fail-closed AND clear any stale prior 'ok' receipt!
+    process.env.MOCK_GDEVICE_FAIL = '1';
+    try {
+      const resFailDeploy = await runDeliverPipeline(repo, {
+        gdeviceBin: mockGdeviceBin,
+        mcpBin: mockMcpBin,
+        skipLlm: true,
+      });
+      assert.equal(resFailDeploy.ok, false);
+      assert.equal(resFailDeploy.stages.deploy.status, 'FAIL');
+      assert.equal(resFailDeploy.stages.deviceVerify.status, 'SKIPPED');
+      const { loadDeployReceipt } = await import('../src/state.mjs');
+      assert.equal(loadDeployReceipt(repo, curSha), null, 'Failed redeploy must clear stale prior ok receipt');
+    } finally {
+      delete process.env.MOCK_GDEVICE_FAIL;
+    }
+
+    // 6) P1-1 regression: Dirty working tree MUST NOT save a HEAD deploy receipt!
+    writeFile(repo, 'car-sysui/src_override/java/com/android/systemui/car/UncommittedTmp.kt', 'package com.android.systemui.car\nclass UncommittedTmp\n');
+    const resDirtyDeliver = await runDeliverPipeline(repo, {
+      gdeviceBin: mockGdeviceBin,
+      mcpBin: mockMcpBin,
+      skipDevice: true,
+      skipLlm: true,
+    });
+    assert.equal(resDirtyDeliver.workingTreeDirty, true);
+    assert.equal(resDirtyDeliver.stages.deploy.receiptSaved, false);
+    assert.equal(resDirtyDeliver.stages.critique.deployReceiptLinked, false);
+    fs.unlinkSync(path.join(repo, 'car-sysui/src_override/java/com/android/systemui/car/UncommittedTmp.kt'));
+
+    // 7) P1-2 regression: Layer 1 failure MUST block --push-ref even on a non-protected branch (refs/heads/release-x)!
+    writeFile(repo, 'car-sysui/src_override/java/com/android/systemui/car/BadBang.kt', 'package com.android.systemui.car\nclass BadBang { fun f(x: String?) = x!!.length }\n');
+    git(['add', '.'], repo);
+    git(['commit', '-m', 'Introduce L1 P0 !! violation'], repo);
+    const resL1BlockPush = await runDeliverPipeline(repo, {
+      skipDeploy: true,
+      skipDevice: true,
+      skipLlm: true,
+      pushRef: 'refs/heads/release-x',
+    });
+    assert.equal(resL1BlockPush.ok, false);
+    assert.equal(resL1BlockPush.stages.critique.layer1Passed, false);
+    assert.equal(resL1BlockPush.stages.push.status, 'BLOCKED');
+
+    // 8) P2-1 regression: Leading-dash serial/flow/remote flag injection MUST be rejected
+    await assert.rejects(
+      () => runDeliverPipeline(repo, { skipDeploy: true, mcpBin: mockMcpBin, serial: '--allow-tier2', skipLlm: true }),
+      /Invalid ADB serial/
+    );
+    await assert.rejects(
+      () => runDeliverPipeline(repo, { skipDeploy: true, mcpBin: mockMcpBin, flow: '--allow-tier2', skipLlm: true }),
+      /Invalid flow target/
+    );
+
+    // 9) resolveGdeviceBinary finds explicit executable
+    const resolved = resolveGdeviceBinary(repo, mockGdeviceBin);
+    assert.equal(resolved.found, true);
+    assert.equal(resolved.binPath, mockGdeviceBin);
+  } finally {
+    process.env.CRITIQUE_WORKBENCH_HOME = prevHome || '';
+    process.env.CAR_DEVICE_MCP_HOME = prevMcpHome || '';
+  }
+});

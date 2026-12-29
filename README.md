@@ -57,4 +57,7 @@ node bin/critique.mjs bench
 
 # 启动本地 100% 只读 Critique v2 审阅台（Side-by-Side 高亮 + Walkthrough + Explain）
 node bin/critique.mjs ui --repo /path/to/repo
+
+# 三件套闭环（gdevice 增量推包 -> car-device-mcp 自动带 --expect-apk 真机验收 -> Critique 审阅 & Gerrit 门禁）
+node bin/critique.mjs deliver --repo /path/to/car-sysui-repo --tier-b --allow-tier2 [--skip-build] [--hotres] [--dry-run] [--push-ref refs/for/main]
 ```

@@ -38,6 +38,7 @@ import { verifyFixesInIsolatedWorktree, applyVerifiedFixesLocally } from '../src
 import { planGerritStack } from '../src/plan-stack.mjs';
 import { startWorkbenchServer } from '../src/server.mjs';
 import { runCarBugBench } from '../bench/car-bug-bench.mjs';
+import { runDeliverPipeline } from '../src/gdevice.mjs';
 
 const HOOK_MARKER = '# CRITIQUE-WORKBENCH-PRE-PUSH-GATE';
 
@@ -85,6 +86,8 @@ Core Review Flow (v2 — Bugbot + CodeRabbit + Critique + Tricorder):
       Run local CarBugBench evaluation suite (Precision / Recall / F1 / Majority-Voting & AST accuracy).
   critique ui [--repo <path>] [--wip] [--port 0] [--no-llm]
       Launch local Critique-style 2-pane review workbench on random localhost port (Host+Origin+CSRF protected).
+  critique deliver [--repo <path>] [--dry-run] [--skip-build] [--skip-deploy] [--skip-device] [--hotres] [--flow <id>] [--tier-b] [--allow-tier2] [--serial <id>] [--channel <ch>] [--build-type <bt>] [--no-llm] [--push-ref <refs/for/branch>] [--json]
+      3-Pillar closed-loop pipeline: gdevice (build + privapp preflight + FastCDC delta push + APK sha256) -> car-device-mcp (auto --expect-apk AAOS flow) -> critique check -> optional gated Gerrit push.
   critique resolve <findingId> --disagree --reason "<why>" [--category false_positive]
       Disagree & Resolve an LLM_L2 finding (Layer 1 P0 cannot be disagreed).
   critique sign [--q6-note "<risk/mitigation>"] [--check-all-6q]
@@ -655,6 +658,52 @@ async function main() {
     const session = loadSession(repoRoot, sha);
     if (!session) throw new Error(`No review session for ${sha.slice(0, 7)}. Run "critique check" first.`);
     console.log(generateGerritSummary(session, 'REVIEW_READY'));
+    return;
+  }
+
+  if (cmd === 'deliver') {
+    const sarifPaths = flags.sarif ? String(flags.sarif).split(',').map((s) => s.trim()).filter(Boolean) : [];
+    const report = await runDeliverPipeline(repoRoot, {
+      dryRun: Boolean(flags['dry-run']),
+      wip: Boolean(flags.wip),
+      skipDeploy: Boolean(flags['skip-deploy']),
+      skipBuild: Boolean(flags['skip-build']),
+      skipDevice: Boolean(flags['skip-device']),
+      hotres: Boolean(flags.hotres),
+      flow: flags.flow || 'driving-restriction-ux',
+      tierB: Boolean(flags['tier-b']),
+      allowTier2: Boolean(flags['allow-tier2']),
+      serial: flags.serial || null,
+      channel: flags.channel || null,
+      buildType: flags['build-type'] || null,
+      gdeviceConfig: flags['gdevice-config'] || null,
+      gdeviceBin: flags['gdevice-bin'] || null,
+      mcpBin: flags['mcp-bin'] || null,
+      skipLlm: Boolean(flags['no-llm']),
+      deep: Boolean(flags.deep),
+      passes: flags.passes ? Number(flags.passes) : null,
+      sarifPaths,
+      pushRef: flags['push-ref'] || null,
+      remote: flags.remote || 'origin',
+    });
+    if (flags.json) {
+      console.log(JSON.stringify(report, null, 2));
+    } else {
+      console.log(`\n=== 3-Pillar Closed-Loop Deliver (${report.shortSha}${report.dryRun ? ' · DRY-RUN' : ''}) ===`);
+      console.log(`  1. gdevice Deploy   : ${report.stages.deploy.status}${report.stages.deploy.localApkSha256 ? ` (apk:${report.stages.deploy.localApkSha256.slice(0, 12)}, serial:${report.stages.deploy.serial || 'auto'})` : ''}${report.stages.deploy.error ? ` — ${report.stages.deploy.error}` : ''}`);
+      console.log(`  2. car-device-mcp   : ${report.stages.deviceVerify.status}${report.stages.deviceVerify.bindingStatus ? ` (${report.stages.deviceVerify.bindingStatus}, ${report.stages.deviceVerify.passedSteps}/${report.stages.deviceVerify.stepCount})` : ''}${report.stages.deviceVerify.error ? ` — ${report.stages.deviceVerify.error}` : ''}`);
+      console.log(`  3. Critique Review  : ${report.stages.critique.status}${report.stages.critique.dynamicEvidenceStatus ? ` (evidence:${report.stages.critique.dynamicEvidenceStatus}${report.stages.critique.deviceArtifactVerified ? ' · APK-VERIFIED' : ''})` : ''}`);
+      console.log(`  4. Gerrit Push Gate : ${report.stages.push.status}${report.stages.push.pushRef ? ` -> ${report.stages.push.pushRef}` : ''}${report.stages.push.error ? ` — ${report.stages.push.error}` : ''}`);
+      if (report.stages.push.reasons?.length) {
+        for (const r of report.stages.push.reasons) console.log(`     ✗ ${r}`);
+      }
+      if (report.stages.critique.gerritSummary) {
+        console.log('\n--- Gerrit Summary ---');
+        console.log(report.stages.critique.gerritSummary);
+        console.log('----------------------');
+      }
+    }
+    if (!report.ok) process.exit(1);
     return;
   }
 

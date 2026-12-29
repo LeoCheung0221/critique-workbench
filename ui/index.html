@@ -1719,6 +1719,23 @@ pre.summary { margin: 0; padding: 14px 16px; font: 12px/19px var(--mono); white-
           ? stCell('warn', de.bindingStatus + ' · 未背书') + evMetaHtml + evThumbsHtml
           : stCell('skip', '无真机动态证据');
 
+    var dr = ses.deployReceipt;
+    var deployRowHtml = '';
+    if (dr) {
+      var drMeta = [];
+      if (dr.strategy) drMeta.push(dr.strategy);
+      if (typeof dr.reusedPct === 'number') drMeta.push('复用 ' + dr.reusedPct.toFixed(1) + '%');
+      if (typeof dr.totalMs === 'number') drMeta.push(dr.totalMs + 'ms');
+      if (typeof dr.pssKb === 'number') drMeta.push('PSS ' + dr.pssKb + 'KB');
+      if (dr.localApkSha256) drMeta.push('apk:' + String(dr.localApkSha256).slice(0, 12));
+      deployRowHtml = '<tr><td style="width:150px" class="muted">gdevice 增量推包</td><td>' +
+        stCell(dr.status === 'rolled-back' ? 'fail' : 'pass', String(dr.status || 'ok').toUpperCase()) +
+        (drMeta.length ? '<span class="muted" style="display:inline-flex;flex-wrap:wrap;gap:0 6px;margin-left:8px;font-size:12px">' +
+          drMeta.map(function (p, i) { return '<span style="white-space:nowrap">' + (i > 0 ? '· ' : '') + esc(p) + '</span>'; }).join('') +
+          '</span>' : '') +
+        '</td></tr>';
+    }
+
     var leftSelf = '<div>' + readyBox +
       '<div class="sec-h" style="margin-top:24px"><h2>AOSP 六问</h2><span class="n">' + checkedCnt + ' / ' + checklist.length + '</span><span class="aside">逐项人工确认 · 无全选</span></div>' +
       '<table class="t qtable"><thead><tr><th></th><th>项</th><th>核查内容</th><th>AI 参考（推断）</th></tr></thead><tbody>' +
@@ -1730,7 +1747,7 @@ pre.summary { margin: 0; padding: 14px 16px; font: 12px/19px var(--mono); white-
       }).join('') + '</tbody></table>' +
       (q6Item ? '<label for="q6-note" style="display:block;font-size:12.5px;color:var(--ink3);margin:14px 0 6px">' + esc(q6Item.id) + ' 风险与回滚说明（必填）</label>' +
         '<textarea id="q6-note" class="field" data-q-note="' + esc(q6Item.id) + '" placeholder="写明风险、回滚方式；无新增风险时写明理由">' + esc(q6Item.note || '') + '</textarea>' : '') +
-      '<table class="t" style="margin-top:18px"><tbody><tr><td style="width:150px" class="muted">真机动态证据</td><td>' + evCell + '</td></tr></tbody></table>' +
+      '<table class="t" style="margin-top:18px"><tbody>' + deployRowHtml + '<tr><td style="width:150px" class="muted">真机动态证据</td><td>' + evCell + '</td></tr></tbody></table>' +
       '<details class="disc" style="margin-top:12px"><summary>' + I.chev + '<span>白盒规则账单</span><span class="r">LLM 专项 ' + (ses.layer2?.triggeredCount || 0) + '/' + (ses.layer2?.totalLlmRules || 0) + ' · 人工 ' + checklist.length + ' 项</span></summary><div style="padding:10px">' + renderWhiteBoxBill(ses) + '</div></details>' +
       '</div>';
 

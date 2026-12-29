@@ -40,6 +40,14 @@ export function loadSessionDiff(repoRoot, sha) {
   return readJsonSafe(getDiffPath(repoRoot, sha), null);
 }
 
+export function loadDeployReceipt(repoRoot, commitSha) {
+  if (!repoRoot || !commitSha || String(commitSha).startsWith('WIP-')) return null;
+  const safeSha = String(commitSha).replace(/[^a-zA-Z0-9._-]/g, '_');
+  const receipt = readJsonSafe(path.join(getRepoStateDir(repoRoot), `deploy-${safeSha}.json`), null);
+  if (!receipt || receipt.commitSha !== commitSha) return null;
+  return receipt;
+}
+
 export function loadLatestWipSession(repoRoot, headSha) {
   const dir = path.join(getRepoStateDir(repoRoot), 'sessions');
   if (!fs.existsSync(dir)) return null;
@@ -347,6 +355,7 @@ export function createReviewSession({
     changedFiles: lightFiles.map((f) => f.path),
     evidence: snapshot.evidence,
     dynamicEvidence: snapshot.dynamicEvidence || null,
+    deployReceipt: loadDeployReceipt(snapshot.repoRoot, snapshot.commitSha),
     commitMessage: snapshot.commitMessage,
     walkthrough: codegraph?.walkthrough || null,
     blastRadius: codegraph
@@ -653,6 +662,21 @@ export function generateGerritSummary(session, status = 'REVIEW_READY', bypassRe
     ];
   })();
 
+  const deployLine = (() => {
+    const dr = session.deployReceipt;
+    if (!dr || session.isWipPreview || dr.commitSha !== session.commitSha) return [];
+    const parts = [];
+    if (dr.strategy) parts.push(dr.strategy);
+    if (typeof dr.reusedPct === 'number') parts.push(`reused ${dr.reusedPct.toFixed(1)}%`);
+    if (typeof dr.totalMs === 'number') parts.push(`${dr.totalMs}ms`);
+    if (typeof dr.pssKb === 'number') {
+      const delta = typeof dr.pssDeltaKb === 'number' ? ` (${dr.pssDeltaKb >= 0 ? '+' : ''}${dr.pssDeltaKb}KB)` : '';
+      parts.push(`PSS ${dr.pssKb}KB${delta}`);
+    }
+    if (dr.localApkSha256) parts.push(`apk:${String(dr.localApkSha256).slice(0, 12)}`);
+    return [`Device Deploy (gdevice): ${dr.status || 'ok'}${parts.length ? ` (${parts.join(', ')})` : ''}`];
+  })();
+
   const headerLine =
     status === 'NOT_READY'
       ? `[DRAFT — NOT_READY · 尚未签发]\nSelf-Review: NOT_READY | Profile: ${session.profileName} | SHA: ${session.shortSha} | CL: ${session.clSize.tier} (+${session.stats?.additions ?? 0}/-${session.stats?.deletions ?? 0}, ${session.stats?.fileCount ?? 0} files)`
@@ -663,6 +687,7 @@ export function generateGerritSummary(session, status = 'REVIEW_READY', bypassRe
     `Rules(L1): ${l1Status} (${l1RuleIds}) | AI Pre-Review(L2): ${session.layer2.status} (Triggered: ${session.layer2.triggeredCount}/${session.layer2.totalLlmRules}${votingMeta}, Disagreed: ${disagreed.length}${fixedMeta})${disabledNote}`,
     `Scope: ${scopeStr} | External Test Evidence: ${evidenceStr}`,
     ...(session.walkthrough?.headline ? [`Walkthrough: ${session.walkthrough.headline}`] : []),
+    ...deployLine,
     ...dynamicLine,
     `AOSP 6Q: ${status === 'NOT_READY' ? 'incomplete' : 'Q1-Q6 checked'}; Risk(Q6): ${q6Note}`,
   ];
