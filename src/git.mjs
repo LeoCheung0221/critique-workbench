@@ -302,9 +302,9 @@ export function extractMinimalSkeleton(fileContent, maxLines = 80) {
   const out = [];
   let inClassHeader = false;
 
+  // Omit noisy `import` lines so class annotations (@SysUISingleton/@Singleton), superclasses, and method signatures fit cleanly.
   const isHeaderLike = (trimmed) =>
     trimmed.startsWith('package ') ||
-    trimmed.startsWith('import ') ||
     trimmed.startsWith('@') ||
     /^(public|private|protected|internal|abstract|final|open|sealed|data|override|suspend|static|\s)*(class|interface|object|enum|record)\s+/.test(trimmed) ||
     /^(public|private|protected|internal|override|suspend|open|final|abstract|static|\s)*(fun|void|constructor)\s+/.test(trimmed) ||
