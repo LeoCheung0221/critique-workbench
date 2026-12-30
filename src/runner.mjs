@@ -129,10 +129,11 @@ export async function runReviewPipeline(repoRoot, opts = {}) {
     explain,
     existingSession,
     priorSession,
+    noPersist: Boolean(opts.noPersist),
   });
 
-  // Record deduplicated Tricorder telemetry strictly for real non-WIP commits
-  if (!opts.skipTelemetry && !snapshot.isWipPreview) {
+  // Record deduplicated Tricorder telemetry strictly for real non-WIP persisted commits
+  if (!opts.skipTelemetry && !opts.noPersist && !snapshot.isWipPreview) {
     try {
       recordRuleTelemetry(profile.profileName, session.findings, session.fixedFromPriorSha || [], {
         repoKey: getRepoKey(repoRoot),

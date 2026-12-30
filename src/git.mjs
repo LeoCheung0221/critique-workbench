@@ -688,10 +688,23 @@ export function buildContextSnapshot(repoRoot, profile, { range = null, wip = fa
       baseRef = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'; // git empty tree
       diffRange = `${baseRef}..${headSha}`;
     }
-    rawDiff = git(['-c', 'core.quotePath=false', 'diff', '-U3', '--no-color', diffRange], repoRoot);
+    rawDiff = git(['-c', 'core.quotePath=false', 'diff', '-U3', '--no-color', diffRange, '--'], repoRoot);
   } else {
-    baseRef = diffRange.split('..')[0] || 'HEAD~1';
-    rawDiff = git(['-c', 'core.quotePath=false', 'diff', '-U3', '--no-color', diffRange], repoRoot);
+    const rangeStr = String(diffRange).trim();
+    const rangeMatch = rangeStr.match(/^([A-Za-z0-9_./~^@{}-]+)(\.\.\.?)([A-Za-z0-9_./~^@{}-]+)$/);
+    if (
+      !rangeMatch ||
+      rangeStr.startsWith('-') ||
+      rangeMatch[1].startsWith('-') ||
+      rangeMatch[3].startsWith('-')
+    ) {
+      throw new Error(`Invalid git diff range "${rangeStr}": expected <revA>..<revB> or <revA>...<revB>.`);
+    }
+    const leftSha = git(['rev-parse', '--verify', '--end-of-options', `${rangeMatch[1]}^{commit}`], repoRoot).trim();
+    const rightSha = git(['rev-parse', '--verify', '--end-of-options', `${rangeMatch[3]}^{commit}`], repoRoot).trim();
+    baseRef = leftSha;
+    diffRange = `${leftSha}${rangeMatch[2]}${rightSha}`;
+    rawDiff = git(['-c', 'core.quotePath=false', 'diff', '-U3', '--no-color', diffRange, '--'], repoRoot);
   }
 
   const parsedFiles = parseUnifiedDiff(rawDiff);

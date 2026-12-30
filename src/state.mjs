@@ -257,6 +257,7 @@ export function createReviewSession({
   explain = null,
   existingSession = null,
   priorSession = null,
+  noPersist = false,
 }) {
   // Preserve prior author manual checklist, reviewed files & matching disagree notes / reply threads if re-running same session ID
   const prevChecklist = existingSession?.commitSha === snapshot.commitSha ? existingSession.manualChecklist : null;
@@ -310,14 +311,16 @@ export function createReviewSession({
       skeleton: f.skeleton || '',
     };
   }
-  writeJsonAtomic(
-    getDiffPath(snapshot.repoRoot, snapshot.commitSha),
-    {
-      commitSha: snapshot.commitSha,
-      files: diffByFile,
-    },
-    { mode: 0o600 }
-  );
+  if (!noPersist) {
+    writeJsonAtomic(
+      getDiffPath(snapshot.repoRoot, snapshot.commitSha),
+      {
+        commitSha: snapshot.commitSha,
+        files: diffByFile,
+      },
+      { mode: 0o600 }
+    );
+  }
 
   const lightFiles = (snapshot.files || []).map((f) => ({
     path: f.path,
@@ -407,7 +410,7 @@ export function createReviewSession({
     updatedAt: new Date().toISOString(),
   };
 
-  return saveSession(snapshot.repoRoot, session);
+  return noPersist ? session : saveSession(snapshot.repoRoot, session);
 }
 
 /**

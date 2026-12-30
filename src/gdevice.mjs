@@ -521,6 +521,8 @@ export async function runDeliverPipeline(
     deep: Boolean(deep),
     passes,
     sarifPaths,
+    noPersist: Boolean(dryRun),
+    skipTelemetry: Boolean(dryRun),
   });
   const token = wip ? null : loadToken(absRepo, critiqueRes.session.commitSha);
   const summary = generateGerritSummary(

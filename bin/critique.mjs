@@ -37,6 +37,7 @@ import {
 import { verifyFixesInIsolatedWorktree, applyVerifiedFixesLocally } from '../src/worktree-fix.mjs';
 import { planGerritStack } from '../src/plan-stack.mjs';
 import { startWorkbenchServer } from '../src/server.mjs';
+import { startCritiqueMcpStdioServer } from '../src/mcp-server.mjs';
 import { runCarBugBench } from '../bench/car-bug-bench.mjs';
 import { runDeliverPipeline } from '../src/gdevice.mjs';
 
@@ -86,6 +87,8 @@ Core Review Flow (v2 — Bugbot + CodeRabbit + Critique + Tricorder):
       Run local CarBugBench evaluation suite (Precision / Recall / F1 / Majority-Voting & AST accuracy).
   critique ui [--repo <path>] [--wip] [--port 0] [--no-llm]
       Launch local Critique-style 2-pane review workbench on random localhost port (Host+Origin+CSRF protected).
+  critique mcp [--repo <path>]
+      Start strictly read-only MCP stdio server exposing critique_scan, critique_readiness, critique_plan_stack, and critique_deliver_dryrun.
   critique deliver [--repo <path>] [--dry-run] [--skip-build] [--skip-deploy] [--skip-device] [--hotres] [--flow <id>] [--tier-b] [--allow-tier2] [--serial <id>] [--channel <ch>] [--build-type <bt>] [--no-llm] [--push-ref <refs/for/branch>] [--json]
       3-Pillar closed-loop pipeline: gdevice (build + privapp preflight + FastCDC delta push + APK sha256) -> car-device-mcp (auto --expect-apk AAOS flow) -> critique check -> optional gated Gerrit push.
   critique resolve <findingId> --disagree --reason "<why>" [--category false_positive]
@@ -399,6 +402,12 @@ async function main() {
       console.log(`      expected: ${c.expected} | actual: ${c.actual}`);
     }
     if (report.passedCases !== report.totalCases) process.exit(1);
+    return;
+  }
+
+  if (cmd === 'mcp') {
+    const defaultRepoRoot = flags.repo ? resolveRepoRoot(flags.repo) : null;
+    startCritiqueMcpStdioServer({ defaultRepoRoot });
     return;
   }
 
